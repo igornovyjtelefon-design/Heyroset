@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Мой Личный Gemini Чат с Памятью</title>
+    <style>
+        :root {
+            --bg: #0f172a;
+            --panel: #1e293b;
+            --chat-user: #10b981;
+            --chat-bot: #334155;
+            --text: #f8fafc;
+            --muted: #94a3b8;
+        }
+
+        body {
+            font-family: system-ui, -apple-system, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            height: 100vh;
+        }
+
+        .chat-container {
+            width: 100%;
+            max-width: 600px;
+            display: flex;
+            flex-direction: column;
+            background-color: var(--panel);
+            box-shadow: 0 0 20px rgba(0,0,0,0.3);
+        }
+
+        .chat-header {
+            padding: 15px;
+            background-color: #0f172a;
+            text-align: center;
+            border-bottom: 1px solid #334155;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .chat-header h1 { margin: 0; font-size: 1.3rem; text-align: left; }
+        .chat-header p { margin: 5px 0 0; font-size: 0.8rem; color: var(--muted); text-align: left; }
+
+        .clear-btn {
+            background-color: #ef4444;
+            color: white;
+            border: none;
+            padding: 8px 12px;
+            font-size: 0.8rem;
+            font-weight: bold;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        .clear-btn:hover { background-color: #dc2626; }
+
+        .chat-messages {
+            flex: 1;
+            padding: 15px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .message {
+            max-width: 80%;
+            padding: 10px 14px;
+            border-radius: 12px;
+            font-size: 0.95rem;
+            line-height: 1.4;
+            word-wrap: break-word;
+            white-space: pre-wrap;
+        }
+
+        .message.user {
+            background-color: var(--chat-user);
+            align-self: flex-end;
+            border-bottom-right-radius: 2px;
+        }
+
+        .message.bot {
+            background-color: var(--chat-bot);
+            align-self: flex-start;
+            border-bottom-left-radius: 2px;
+        }
+
+        .chat-input-area {
+            padding: 15px;
+            background-color: #0f172a;
+            display: flex;
+            gap: 10px;
+            border-top: 1px solid #334155;
+        }
+
+        textarea {
+            flex: 1;
+            height: 44px;
+            background: #1e293b;
+            border: 1px solid #334155;
+            border-radius: 8px;
+            color: #fff;
+            padding: 12px;
+            font-size: 0.95rem;
+            box-sizing: border-box;
+            resize: none;
+            outline: none;
+        }
+
+        textarea:focus { border-color: var(--chat-user); }
+
+        button {
+            background-color: var(--chat-user);
+            color: white;
+            border: none;
+            padding: 0 20px;
+            font-size: 0.95rem;
+            font-weight: bold;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        button:hover { background-color: #059669; }
+        button:disabled { background-color: #475569; cursor: not-allowed; }
+    </style>
+</head>
+<body>
+
+<div class="chat-container">
+    <div class="chat-header">
+        <div>
+            <h1>Gemini 2.5 Flash 🤖</h1>
+            <p>Этот чат запоминает контекст беседы</p>
+        </div>
+        <button class="clear-btn" onclick="clearHistory()">Очистить память</button>
+    </div>
+
+    <div class="chat-messages" id="chatMessages">
+        <div class="message bot">Привет! Теперь у меня есть долговременная память. Ты можешь давать мне задачу, а потом дополнять её в следующих сообщениях!</div>
+    </div>
+
+    <div class="chat-input-area">
+        <textarea id="userInput" placeholder="Напишите сообщение..." onkeydown="checkKey(event)"></textarea>
+        <button id="sendBtn" onclick="sendMessage()">Отправить</button>
+    </div>
+</div>
+
+<script>
+    const GEMINI_KEY = "AQ.Ab8RN6LfO5fxfN4hvP69zm3f3xh5tqsNLsilDEPT6AWDiC9z3w"; 
+
+    // Массив, в котором будет храниться вся история диалога для Google API
+    let chatHistory = [];
+
+    async function sendMessage() {
+        const inputField = document.getElementById('userInput');
+        const text = inputField.value.trim();
+        if (!text) return;
+
+        const chatMessages = document.getElementById('chatMessages');
+        const sendBtn = document.getElementById('sendBtn');
+
+        // Выводим сообщение пользователя на экран
+        appendMessage(text, 'user');
+        inputField.value = '';
+        
+        inputField.disabled = true;
+        sendBtn.disabled = true;
+
+        // Показываем плашку ожидания
+        const botMessageDiv = appendMessage('Gemini вспоминает контекст и думает...', 'bot');
+
+        // Добавляем текущую реплику пользователя в историю по правилам разметки Google (роль 'user')
+        chatHistory.push({
+            role: "user",
+            parts: [{ text: text }]
+        });
+
+        try {
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_KEY}`;
+
+            // Отправляем на сервер массив chatHistory целиком, а не только последнюю строчку
+            const response = await fetch(apiUrl, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    contents: chatHistory
+                })
+            });
+
+            const data = await response.json();
+            
+            if (data.error) {
+                botMessageDiv.textContent = `Ошибка сервера Google: ${data.error.message}`;
+                // Удаляем неудавшийся промпт из истории, чтобы не портить структуру данных
+                chatHistory.pop();
+            } else if (data.candidates && data.candidates[0].content.parts[0].text) {
+                const botReply = data.candidates[0].content.parts[0].text.trim();
+                
+                // Выводим ответ на экран
+                botMessageDiv.textContent = botReply;
+
+                // Добавляем ответ нейросети в историю под ролью 'model'
+                chatHistory.push({
+                    role: "model",
+                    parts: [{ text: botReply }]
+                });
+            } else {
+                botMessageDiv.textContent = "Получен пустой ответ от модели.";
+                chatHistory.pop();
+            }
+
+        } catch (error) {
+            console.error(error);
+            botMessageDiv.textContent = "Не удалось отправить запрос. Проверь сеть.";
+            chatHistory.pop();
+        } finally {
+            inputField.disabled = false;
+            sendBtn.disabled = false;
+            inputField.focus();
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+    }
+
+    function appendMessage(text, sender) {
+        const chatMessages = document.getElementById('chatMessages');
+        const messageDiv = document.createElement('div');
+        messageDiv.className = `message ${sender}`;
+        messageDiv.textContent = text;
+        chatMessages.appendChild(messageDiv);
+        chatMessages.scrollTop = chatMessages.scrollHeight;
+        return messageDiv;
+    }
+
+    function checkKey(e) {
+        if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            sendMessage();
+        }
+    }
+
+    // Функция сброса контекста, если нужно начать тему с чистого листа
+    function clearHistory() {
+        chatHistory = [];
+        const chatMessages = document.getElementById('chatMessages');
+        chatMessages.innerHTML = '<div class="message bot">Память очищена! Я готов к новым темам.</div>';
+    }
+</script>
+
+</body>
+</html>
